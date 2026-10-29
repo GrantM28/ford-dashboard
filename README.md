@@ -1,8 +1,8 @@
 # FordMetrics for Docker & Unraid
 
-A personal Ford vehicle dashboard, packaged as a dependency-free Node container for Unraid and Cloudflare Tunnel. Includes sample battery/range, tire pressure, health, charging and departure displays, metric search, unit switching, and CSV export.
+A personal Ford vehicle dashboard, packaged as a dependency-free Node container for Unraid and Cloudflare Tunnel. The dashboard automatically fetches your linked vehicle’s garage, telemetry and health responses. It displays actual Ford battery/range, tire pressures, reported warnings, vehicle identity and schedules, with searchable readings, unit conversion, and CSV/JSON exports.
 
-**Vehicle consent and live response mapping are still required.** The FordConnect Query initializer, token URL and API base URL have been verified. Configure your credentials and authorize your vehicle. All metrics can display original Ford JSON; overview cards remain labeled demo until their response schema is mapped. No vehicle control commands are sent.
+**Dashboard cards now use fetched Ford data.** No demo readings are displayed, including before connecting. Missing values are marked unavailable. Overview, vehicle, health, charging and location views share the same selected-vehicle snapshot. Every reading retains its Ford update time; fetching a cached response does not make it current.
 
 ## 1. Publish your image from GitHub
 
@@ -139,7 +139,7 @@ Node 24+, with no package installation:
 
 ```sh
 node scripts/build-dashboard.mjs --selfhost
-node --test scripts/server.test.mjs scripts/selfhost.test.mjs
+node --test scripts/server.test.mjs scripts/selfhost.test.mjs scripts/ford-data.test.mjs
 node --env-file=.env scripts/selfhost-server.mjs
 ```
 
@@ -147,7 +147,9 @@ The Docker build performs the worker tests; GitHub Actions additionally runs rea
 
 ## Source layout
 
-- `web/index.html`: dashboard interface.
+- `web/index.html`: dashboard shell and styling.
+- `web/dashboard-ui.js`: live fetch lifecycle, views, search, exports, and connection controls.
+- `web/ford-data.mjs`: pure Ford-response normalization and unit conversion.
 - `worker/dashboard-server.js`: Ford OAuth and allowlisted API proxy.
 - `worker/dashboard.js`: generated application; rebuilt during Docker image creation.
 - `scripts/selfhost-server.mjs`: session-protected Node HTTP adapter.
@@ -191,3 +193,15 @@ The app automatically migrates the previously recommended Ford B2C `B2C_1A_FCON_
 **Connection → Request details sent to Ford** shows the effective endpoint, configured endpoint, client ID, callback, scopes, token and API URLs, PKCE method, and incoming browser language. It never shows the client secret, authorization code, token, state or verifier. The secret is sent only in the server-side token POST, alongside the code, scopes, matching redirect URI and verifier. Final user login, consent, token issuance and live vehicle data require verification by the vehicle owner.
 
 Sources: [Ford’s account-linking frontend](https://developer.ford.com/chunk-CMEZLF5K.js), [the Ford initializer](https://api.vehicle.ford.com/fcon-public/v1/auth/init), and [evcc’s FordConnect Query OAuth implementation](https://github.com/evcc-io/evcc/blob/master/vehicle/ford/query/oauth2.go), used as a reference and confirmed against the live Ford response.
+
+## Live dashboard behavior
+
+After a valid Ford session is detected, the app requests Garage, Telemetry and Health Alerts automatically. The Charging page additionally requests charge schedules, departure times and wallbox data. Fetching Telemetry or Garage in All metrics updates the same dashboard state immediately. A failed refresh keeps the last successful readings visible with the error. Explicit disconnect clears them and prevents late in-flight responses from restoring cleared data.
+
+Requests to the same endpoint are separated by at least 60 seconds per browser tab. The proxy preserves Ford 429 responses and Retry-After. Reopening the page can still encounter Ford's server-side limits; use the displayed retry instructions. There is no unattended polling or fabricated trip history. Refresh requests a snapshot; it does not send a wake-up command to the vehicle.
+
+Ford's displaySystemOfMeasure setting does not change the canonical metric payload units. The normalizer uses explicit per-reading units when available, otherwise known Ford field units: km for odometer/range, Celsius for temperatures and kPa for tire pressure. Imperial display converts these to mi, Fahrenheit and psi. Zero is a valid reading. The traction battery percentage and 12V battery percentage are distinct. Door, hood and tire warnings reflect reported status rather than inferred health. Unknown health responses are not treated as proof that every system is healthy.
+
+A vehicle update older than 30 minutes is labeled last-known/stale. Each card/metric uses its own source timestamp as available; the time the API response was fetched is separate. Some vehicle records may update at different times. The app does not invent climate readings, charge targets or session history when Ford omits them. Unsupported schedule/wallbox response structures remain inspectable as original JSON, while known departure schedules can be read from telemetry's xevDepartureSchedulesSetting configuration.
+
+The vehicle graphic is an illustration, not a live vehicle photo. Coordinates stay in the authenticated dashboard without external map requests. Raw vehicle responses and selections remain in browser memory; the app does not persist a telemetry history or put vehicle readings in localStorage. Only the unit preference is stored locally. Automated tests and preview fixtures use synthetic identities and coordinates, never the owner's supplied VIN or location.

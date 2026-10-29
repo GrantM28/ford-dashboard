@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createDashboardServer, validateEnvironment } from './selfhost-server.mjs';
 import { randomBytes, scryptSync } from 'node:crypto';
 const env = { APP_ORIGIN:'https://ford.gmadi.me', DASHBOARD_USER:'admin', DASHBOARD_PASSWORD:'test-password-only-12345', SESSION_KEY:'test'.repeat(16), FORD_CLIENT_ID:'test-client', FORD_CLIENT_SECRET:'test-secret', FORD_AUTH_URL:'https://ford.test/authorize', FORD_TOKEN_URL:'https://ford.test/token', FORD_API_BASE_URL:'https://ford.test', FORD_SCOPES:'test-scope' };
-let server, base, loginCookie, csrf;
+let server, base, loginCookie, csrf, garageRateLimited=false;
 const networkFetch=globalThis.fetch;
 const jar = response => response.headers.getSetCookie().filter(c=>!c.includes('Max-Age=0')).map(c=>c.split(';')[0]).join('; ');
 async function form(url=base){const r=await fetch(url+'/login',{redirect:'manual'});const html=await r.text();return {cookie:jar(r),token:html.match(/name="csrf" value="([^"]+)"/)[1],html,response:r};}
@@ -15,7 +15,7 @@ before(async()=>{
   ({server,url:base}=await start());
   globalThis.fetch=async(input,options)=>{
     if(String(input)===env.FORD_TOKEN_URL){assert.equal(options.body.get('client_secret'),env.FORD_CLIENT_SECRET);assert.equal(options.body.get('scope'),env.FORD_SCOPES);return Response.json({access_token:'mock-access-token',expires_in:1800});}
-    if(String(input)==='https://ford.test/v1/garage'){assert.equal(options.headers.Authorization,'Bearer mock-access-token');return Response.json({vehicles:[{model:'Test Ford'}]});}
+    if(String(input)==='https://ford.test/v1/garage'){assert.equal(options.headers.Authorization,'Bearer mock-access-token');if(garageRateLimited)return Response.json({error:'Too many requests'},{status:429,headers:{'Retry-After':'90'}});return Response.json({vehicles:[{model:'Test Ford'}]});}
     return networkFetch(input,options);
   };
   const response=await login();assert.equal(response.status,303);loginCookie=jar(response);
@@ -101,3 +101,5 @@ test('invalid callback state remains rejected even when a provider error is supp
  let r=await fetch(base+'/api/ford/connect',{headers:{Cookie:loginCookie},redirect:'manual'});const oauth=jar(r);
  r=await fetch(base+'/api/ford/callback?state=wrong&error=server_error&error_description=AADB2C90075',{headers:{Cookie:loginCookie+'; '+oauth},redirect:'manual'});const location=new URL(r.headers.get('location'),env.APP_ORIGIN);assert.equal(location.searchParams.get('ford_error'),'state_mismatch');assert.equal(location.searchParams.get('ford_code'),null);
 });
+
+test('Ford throttling preserves HTTP 429 and retry timing for the dashboard',async()=>{let r=await fetch(base+'/api/ford/connect',{headers:{Cookie:loginCookie},redirect:'manual'});const authUrl=new URL(r.headers.get('location'));const oauth=jar(r);r=await fetch(base+'/api/ford/callback?state='+authUrl.searchParams.get('state')+'&code=fixture-code',{headers:{Cookie:loginCookie+'; '+oauth},redirect:'manual'});const ford=jar(r);garageRateLimited=true;try{r=await fetch(base+'/api/ford/data/garage',{headers:{Cookie:loginCookie+'; '+ford}});assert.equal(r.status,429);assert.equal(r.headers.get('retry-after'),'90');assert.ok((await r.json()).error.includes('rate limit'));}finally{garageRateLimited=false}});

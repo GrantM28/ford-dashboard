@@ -24,7 +24,7 @@ jobs:
       - name: Build and test self-hosted app
         run: |
           node scripts/build-dashboard.mjs --selfhost
-          node --test scripts/server.test.mjs scripts/selfhost.test.mjs
+          node --test scripts/server.test.mjs scripts/selfhost.test.mjs scripts/ford-data.test.mjs
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Log in to GitHub Container Registry

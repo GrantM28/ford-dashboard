@@ -70,7 +70,7 @@ if(path.startsWith('/api/ford/data/')){
  const session=await open(cookieValue(request,'ford_session'),env,'session');if(!session)return json({error:'Authorize Ford first, or reconnect if your session expired.'},401);
  validConfig(env);const target=new URL(env.FORD_API_BASE_URL.replace(/\/$/,'')+route);
  const r=await fetch(target,{headers:{Authorization:'Bearer '+session.access_token,Accept:'application/json'},signal:AbortSignal.timeout(20000),redirect:'error'});
- if(!r.ok)return json({error:`Ford returned HTTP ${r.status}. Confirm endpoint permissions and request parameters in your Swagger documentation.`},r.status===401?401:502);
+ if(!r.ok){const limited=r.status===429;return json({error:limited?'Ford rate limit reached. Wait at least a minute before refreshing this endpoint.':`Ford returned HTTP ${r.status}. Check consent and endpoint availability.`},[401,403,404,429].includes(r.status)?r.status:502,limited?{'Retry-After':String(Math.min(3600,Math.max(60,Number(r.headers.get('retry-after'))||60)))}:{})}
  const text=await r.text();if(text.length>2000000)return json({error:'Response exceeds display limit'},502);try{return json(JSON.parse(text))}catch{return json({error:'Ford returned a non-JSON response. Check the API base URL.'},502)}
 }
 if(path==='/assets/dashboard.js')return new Response(DASHBOARD_SCRIPT,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});

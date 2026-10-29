@@ -12,3 +12,9 @@
 
 !scripts/dashboard-auth.mjs
 !scripts/hash-password.mjs
+
+!web/ford-data.mjs
+!web/dashboard-ui.js
+!scripts/ford-data.test.mjs
+!scripts/fixtures/
+!scripts/fixtures/ford.mjs

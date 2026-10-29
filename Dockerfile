@@ -2,12 +2,13 @@
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json ./
-COPY web/index.html web/index.html
+COPY web/index.html web/ford-data.mjs web/dashboard-ui.js ./web/
 COPY worker/dashboard-server.js worker/dashboard-server.js
 COPY scripts/build-dashboard.mjs scripts/build-dashboard.mjs
 RUN node scripts/build-dashboard.mjs --selfhost
-COPY scripts/server.test.mjs scripts/server.test.mjs
-RUN node --test scripts/server.test.mjs
+COPY scripts/server.test.mjs scripts/ford-data.test.mjs ./scripts/
+COPY scripts/fixtures/ford.mjs scripts/fixtures/ford.mjs
+RUN node --test scripts/server.test.mjs scripts/ford-data.test.mjs
 
 FROM node:24-alpine AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3021
