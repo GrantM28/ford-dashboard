@@ -1,0 +1,21 @@
+services:
+  fordmetrics:
+    image: ${FORDMETRICS_IMAGE:-fordmetrics:local}
+    build: .
+    container_name: fordmetrics
+    restart: unless-stopped
+    ports:
+      - "${FORDMETRICS_PORT:-3000}:3000"
+    env_file: .env
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-https://ford.gmadi.me}
+      HOST: 0.0.0.0
+      PORT: 3000
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
