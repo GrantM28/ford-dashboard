@@ -9,3 +9,6 @@
 !scripts/build-dashboard.mjs
 !scripts/server.test.mjs
 !scripts/selfhost-server.mjs
+
+!scripts/dashboard-auth.mjs
+!scripts/hash-password.mjs

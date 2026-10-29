@@ -1,22 +1,22 @@
 <?xml version='1.0' encoding='utf-8'?>
 <Container version="2">
   <Name>fordmetrics</Name>
-  <Repository>ghcr.io/your-github-name/fordmetrics:latest</Repository>
+  <Repository>ghcr.io/grantm28/ford-dashboard:latest</Repository>
   <Registry>https://ghcr.io</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Support />
-  <Project />
+  <Project>https://github.com/GrantM28/ford-dashboard</Project>
   <Overview>Personal Ford dashboard. Set a dashboard password and session key. Live vehicle data requires Ford OAuth configuration.</Overview>
   <Category>HomeAutomation:</Category>
-  <WebUI>http://[IP]:[PORT:3000]/</WebUI>
+  <WebUI>http://[IP]:[PORT:3021]/</WebUI>
   <TemplateURL />
   <Icon />
   <ExtraParams>--read-only --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
-  <Config Name="Web port" Target="3000" Default="3000" Mode="tcp" Description="Host port for the dashboard and Cloudflare Tunnel service." Type="Port" Display="always" Required="true" Mask="false">3000</Config>
+  <Config Name="Web port" Target="3021" Default="3021" Mode="tcp" Description="Host port for the dashboard and Cloudflare Tunnel service." Type="Port" Display="always" Required="true" Mask="false">3021</Config>
   <Config Name="APP_ORIGIN" Target="APP_ORIGIN" Default="https://ford.gmadi.me" Mode="" Description="External HTTPS origin, without a path." Type="Variable" Display="always" Required="true" Mask="false">https://ford.gmadi.me</Config>
   <Config Name="DASHBOARD_USER" Target="DASHBOARD_USER" Default="admin" Mode="" Description="Dashboard sign-in username." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
-  <Config Name="DASHBOARD_PASSWORD" Target="DASHBOARD_PASSWORD" Default="" Mode="" Description="Unique dashboard password, at least 16 characters." Type="Variable" Display="always" Required="true" Mask="true" />
+  <Config Name="DASHBOARD_PASSWORD" Target="DASHBOARD_PASSWORD" Default="" Mode="" Description="At least 16 characters. Required unless DASHBOARD_PASSWORD_HASH is set." Type="Variable" Display="always" Required="false" Mask="true" />
   <Config Name="SESSION_KEY" Target="SESSION_KEY" Default="" Mode="" Description="Generate once with openssl rand -hex 32; keep stable." Type="Variable" Display="always" Required="true" Mask="true" />
   <Config Name="FORD_CLIENT_ID" Target="FORD_CLIENT_ID" Default="" Mode="" Description="Ford application client ID." Type="Variable" Display="always" Required="false" Mask="true" />
   <Config Name="FORD_CLIENT_SECRET" Target="FORD_CLIENT_SECRET" Default="" Mode="" Description="Ford application client secret." Type="Variable" Display="always" Required="false" Mask="true" />
@@ -25,4 +25,5 @@
   <Config Name="FORD_API_BASE_URL" Target="FORD_API_BASE_URL" Default="" Mode="" Description="Base URL from Ford developer documentation." Type="Variable" Display="always" Required="false" Mask="false" />
   <Config Name="FORD_SCOPES" Target="FORD_SCOPES" Default="" Mode="" Description="Exact scopes from Ford developer documentation." Type="Variable" Display="always" Required="false" Mask="false" />
   <Config Name="FORD_REDIRECT_URI" Target="FORD_REDIRECT_URI" Default="https://ford.gmadi.me/api/ford/callback" Mode="" Description="Register this exact URL in Ford account linking settings." Type="Variable" Display="always" Required="false" Mask="false">https://ford.gmadi.me/api/ford/callback</Config>
+  <Config Name="DASHBOARD_PASSWORD_HASH" Target="DASHBOARD_PASSWORD_HASH" Default="" Mode="" Description="Optional scrypt password hash; takes precedence over plaintext password." Type="Variable" Display="always" Required="false" Mask="true" />
 </Container>

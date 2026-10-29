@@ -10,10 +10,12 @@ Put the **contents of this directory** at the root of your GitHub repository, in
 
 The workflow `.github/workflows/container.yml` builds and tests on pull requests, and publishes on pushes to `main`/`master`, version tags and manual runs. It builds `linux/amd64` for Unraid and `linux/arm64`. It uses GitHub's built-in `GITHUB_TOKEN`; no Docker Hub account or Ford credentials are needed in GitHub.
 
+Repository: https://github.com/GrantM28/ford-dashboard
+
 After the first successful run, your image is:
 
 ```
-ghcr.io/YOUR-LOWERCASE-GITHUB-NAME/YOUR-LOWERCASE-REPO:latest
+ghcr.io/grantm28/ford-dashboard:latest
 ```
 
 GitHub packages initially follow GitHub's package visibility rules. For unauthenticated pulls, open the package's settings on GitHub and make the **container package** public. The image contains application code only. Keep the package private instead if you prefer, and log in to GHCR on Unraid with a GitHub token with `read:packages` (and organization SSO authorization if required):
@@ -31,11 +33,11 @@ Go to **Docker → Add Container**, enable Advanced View if necessary, and enter
 | Field | Value |
 | --- | --- |
 | Name | `fordmetrics` |
-| Repository | `ghcr.io/YOUR-LOWERCASE-GITHUB-NAME/YOUR-LOWERCASE-REPO:latest` |
+| Repository | `ghcr.io/grantm28/ford-dashboard:latest` |
 | Network type | `Bridge` |
-| Container port | `3000` TCP |
-| Host port | `3000` TCP, or an available port you choose |
-| WebUI | `http://[IP]:[PORT:3000]/` |
+| Container port | `3021` TCP |
+| Host port | `3021` TCP, or an available port you choose |
+| WebUI | `http://[IP]:[PORT:3021]/` |
 | Privileged | Off |
 | Extra Parameters | `--read-only --cap-drop=ALL --security-opt=no-new-privileges` |
 
@@ -45,7 +47,8 @@ Use **Add another Path, Port, Variable, Label or Device → Variable** for each 
 | --- | --- |
 | `APP_ORIGIN` | `https://ford.gmadi.me` |
 | `DASHBOARD_USER` | Your chosen username; default `admin` |
-| `DASHBOARD_PASSWORD` | A unique password of at least 16 characters |
+| `DASHBOARD_PASSWORD` | A unique password of at least 16 characters, or use the hash below |
+| `DASHBOARD_PASSWORD_HASH` | Optional scrypt hash generated using `scripts/hash-password.mjs`; takes precedence |
 | `SESSION_KEY` | Generate once using `openssl rand -hex 32` |
 | `FORD_CLIENT_ID` | Your Ford client ID |
 | `FORD_CLIENT_SECRET` | Your Ford client secret |
@@ -55,11 +58,23 @@ Use **Add another Path, Port, Variable, Label or Device → Variable** for each 
 | `FORD_SCOPES` | Exact OAuth scopes permitted by Ford |
 | `FORD_REDIRECT_URI` | `https://ford.gmadi.me/api/ford/callback` |
 
-You can leave Ford values blank to run the demo; `DASHBOARD_PASSWORD` and `SESSION_KEY` are required even in demo mode. Store credentials only in your Unraid container settings or local `.env`. The values stored on the previous hosted Site do not transfer to Unraid.
+You can leave Ford values blank to run the demo; a dashboard password (plaintext or hash) and `SESSION_KEY` are required even in demo mode. Store credentials only in your Unraid container settings or local `.env`. The values stored on the previous hosted Site do not transfer to Unraid.
 
-Keep `SESSION_KEY` stable across container updates. Existing browser-held Ford sessions remain usable until their expiry (at most one hour). Changing the key invalidates all Ford sessions. Reconnect through the dashboard afterward. The dashboard password uses your browser's HTTP Basic sign-in prompt; Ford Disconnect clears the Ford session but does not clear the browser's saved dashboard login.
+Keep `SESSION_KEY` stable across container updates. Signing out revokes this browser's dashboard session and clears its Ford cookies. Dashboard sessions are held in server memory and end on container restart, after 30 minutes idle, or after eight hours total. Re-sign in after updating the container. Change the dashboard password/hash in Unraid and restart the container to revoke every dashboard session. Ford sessions expire after at most one hour and require reconnecting.
 
-For a quick LAN preview while `APP_ORIGIN` is the public HTTPS address, the dashboard loads but Secure Ford cookies require visiting the HTTPS domain. For localhost-only development, use `APP_ORIGIN=http://localhost:3000`. Live Ford authorization requires an HTTPS callback.
+The app now has a dedicated `/login` screen rather than a browser Basic Auth prompt. Ten failed attempts within 15 minutes trigger a global cooldown, suitable for this single-owner dashboard; the limiter never trusts client-provided IP headers. Only four password checks run concurrently. Session identifiers and CSRF tokens are not stored in localStorage. Use your password manager's normal username/password autofill on the sign-in screen.
+
+For password storage without a plaintext environment value, generate a scrypt hash using a local terminal:
+
+```sh
+read -rs -p "Dashboard password: " FORDMETRICS_PASSWORD
+printf '%s' "$FORDMETRICS_PASSWORD" | node scripts/hash-password.mjs
+unset FORDMETRICS_PASSWORD
+```
+
+Copy the generated hash into `DASHBOARD_PASSWORD_HASH` and leave `DASHBOARD_PASSWORD` empty. In a Compose `.env` file, wrap the hash in single quotes to preserve its `$` characters. In the Unraid UI paste the hash directly. The hash generator is also included in the image: pipe the password into `docker run --rm -i --entrypoint node ghcr.io/grantm28/ford-dashboard:latest scripts/hash-password.mjs` instead of invoking local Node.
+
+When `APP_ORIGIN` is the public HTTPS address, sign in at that HTTPS domain. LAN HTTP visits cannot use Secure cookies. For localhost development use `APP_ORIGIN=http://localhost:3021`; Ford live authorization still requires an HTTPS callback. Access through Cloudflare Tunnel uses the public HTTPS origin even though the local service uses HTTP.
 
 ## 3. Route Cloudflare Tunnel
 
@@ -69,13 +84,13 @@ In your existing tunnel, add a published application route:
 | --- | --- |
 | Hostname | `ford.gmadi.me` |
 | Service type | HTTP |
-| Service URL | `http://YOUR-UNRAID-LAN-IP:3000` |
+| Service URL | `http://YOUR-UNRAID-LAN-IP:3021` |
 
-Use the host port you chose above. If cloudflared is itself a Docker container, `localhost` refers to that container, not your Unraid host. Use the Unraid LAN IP, or put both containers on the same user-defined network and use `http://fordmetrics:3000`.
+Use the host port you chose above. If cloudflared is itself a Docker container, `localhost` refers to that container, not your Unraid host. Use the Unraid LAN IP, or put both containers on the same user-defined network and use `http://fordmetrics:3021`.
 
 The application uses `APP_ORIGIN` to reconstruct the external HTTPS URL. It does not trust incoming forwarding headers for cookie security or request-origin checks. You can leave Cloudflare's origin Host Header setting at its default. Do not add a cache-everything rule for the application; pages and API responses send `Cache-Control: no-store`.
 
-The built-in password protects both the dashboard and Ford callback/API routes. Only `/healthz` is public, and it returns `{"status":"ok"}` without configuration or vehicle data. Cloudflare Access can be added separately; ensure your browser can return through it during Ford authorization.
+Dashboard sessions protect the dashboard and Ford callback/API routes. The login screen and `/healthz` are public; `/healthz` returns `{"status":"ok"}` without configuration or vehicle data. Cloudflare Access can be added separately; ensure your browser can return through it during Ford authorization.
 
 ## 4. Update Ford's redirect URI
 
@@ -96,7 +111,7 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-To build on the server directly from this source instead:
+To build on the server directly from this source instead (the image will be tagged with `FORDMETRICS_IMAGE`):
 
 ```sh
 docker compose up -d --build
@@ -109,7 +124,7 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-Compose is optional; standard Unraid Add Container works without it. The app listens on `0.0.0.0:3000` inside the container. The host port mapping defaults to `3000:3000`.
+Compose is optional; standard Unraid Add Container works without it. The app listens on `0.0.0.0:3021` inside the container. The host port mapping defaults to `3021:3021`.
 
 ## Build and verify locally
 
@@ -117,7 +132,7 @@ Docker:
 
 ```sh
 docker build -t fordmetrics:local .
-docker run -d --name fordmetrics --env-file .env -p 3000:3000 --read-only --cap-drop=ALL --security-opt=no-new-privileges fordmetrics:local
+docker run -d --name fordmetrics --env-file .env -p 3021:3021 --read-only --cap-drop=ALL --security-opt=no-new-privileges fordmetrics:local
 ```
 
 Node 24+, with no package installation:
@@ -135,7 +150,9 @@ The Docker build performs the worker tests; GitHub Actions additionally runs rea
 - `web/index.html`: dashboard interface.
 - `worker/dashboard-server.js`: Ford OAuth and allowlisted API proxy.
 - `worker/dashboard.js`: generated application; rebuilt during Docker image creation.
-- `scripts/selfhost-server.mjs`: password-protected Node HTTP adapter.
+- `scripts/selfhost-server.mjs`: session-protected Node HTTP adapter.
+- `scripts/dashboard-auth.mjs`: login, server-side sessions, throttling and CSRF protection.
+- `scripts/hash-password.mjs`: optional scrypt password hash generator.
 - `Dockerfile`: two-stage build; runtime has no third-party Node dependencies.
 - `compose.yaml`: optional server configuration.
 - `.github/workflows/container.yml`: test and publish to GHCR.
@@ -148,3 +165,9 @@ The initial framework starter files are retained unused. The `.dockerignore` all
 - [GitHub: Publishing Docker images](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
 - [Unraid: Managing and customizing containers](https://docs.unraid.net/go/docker-management/)
 - [Cloudflare: Set up a Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
+
+## Browser security
+
+The self-hosted server sets a script-hash Content Security Policy, blocks inline event handlers and framing, sends HSTS on the configured HTTPS origin, disables unnecessary browser permissions, and uses a same-origin referrer policy and no-store responses. Dashboard fonts are local system fonts; no Google Fonts requests are made. Every state-changing authenticated request needs both the correct Origin and a session-bound CSRF token. Login forms have a separate short-lived signed CSRF token. OAuth state and PKCE remain enabled.
+
+The built-in account is a single owner account. Public signup, password reset email, multiple users and built-in MFA are not implemented. To add MFA in front of this app, use a Cloudflare Access policy for your hostname and verify the browser can complete the Ford callback. See [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).

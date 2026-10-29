@@ -1,16 +1,16 @@
 services:
   fordmetrics:
-    image: ${FORDMETRICS_IMAGE:-fordmetrics:local}
+    image: ${FORDMETRICS_IMAGE:-ghcr.io/grantm28/ford-dashboard:latest}
     build: .
     container_name: fordmetrics
     restart: unless-stopped
     ports:
-      - "${FORDMETRICS_PORT:-3000}:3000"
+      - "${FORDMETRICS_PORT:-3021}:3021"
     env_file: .env
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-https://ford.gmadi.me}
       HOST: 0.0.0.0
-      PORT: 3000
+      PORT: 3021
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
