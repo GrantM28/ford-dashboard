@@ -39,7 +39,7 @@ test('healthcheck is public, but APIs and dashboard require a valid session',asy
 test('login form uses CSRF, password autocomplete, and security headers',async()=>{
   const {response:r,html}=await form();assert.ok(html.includes('autocomplete="current-password"'));assert.ok(!html.includes(env.DASHBOARD_PASSWORD));
   assert.ok(r.headers.get('set-cookie').includes('Secure'));assert.ok(r.headers.get('set-cookie').includes('HttpOnly'));
-  assert.ok(r.headers.get('content-security-policy').includes("frame-ancestors 'none'"));assert.equal(r.headers.get('x-frame-options'),'DENY');assert.equal(r.headers.get('referrer-policy'),'same-origin');assert.ok(r.headers.get('strict-transport-security'));
+  assert.ok(r.headers.get('content-security-policy').includes("frame-ancestors 'none'"));assert.ok(r.headers.get('content-security-policy').includes('frame-src https://www.openstreetmap.org;'));assert.equal(r.headers.get('x-frame-options'),'DENY');assert.equal(r.headers.get('referrer-policy'),'same-origin');assert.ok(r.headers.get('strict-transport-security'));
 });
 test('login rejects cross-origin submissions, invalid CSRF, and oversized input',async()=>{
   let r=await fetch(base+'/login',{method:'POST',headers:{Origin:'https://evil.test'},body:'x'});assert.equal(r.status,403);
@@ -50,7 +50,7 @@ test('incorrect login gives a generic failure and no dashboard session',async()=
   for(const [password,username] of [['wrong','admin'],['wrong','unknown']]){const r=await login(base,password,username);assert.equal(r.status,401);assert.ok((await r.text()).includes('Username or password is incorrect.'));assert.ok(!r.headers.get('set-cookie').includes('__Host-fm_session='));}
 });
 test('authenticated dashboard uses an external script, strict CSP, and no inline JS handlers or external fonts',async()=>{
-  let r=await fetch(base,{headers:{Cookie:loginCookie}});assert.equal(r.status,200);let html=await r.text();assert.ok(html.includes('FordMetrics — Your car, in focus'));assert.ok(html.includes('Sign out'));assert.ok(!/\son(?:click|input)=/.test(html));assert.ok(!html.includes('fonts.googleapis'));
+  let r=await fetch(base,{headers:{Cookie:loginCookie}});assert.equal(r.status,200);let html=await r.text();assert.ok(html.includes('FordMetrics — Vehicle dashboard'));assert.ok(html.includes('Sign out'));assert.ok(!/\son(?:click|input)=/.test(html));assert.ok(!html.includes('fonts.googleapis'));
   let csp=r.headers.get('content-security-policy');assert.ok(csp.includes("script-src 'self'"));assert.ok(html.includes('data-cfasync="false" src="/assets/dashboard.js"'));assert.ok(!html.includes('<script>'));assert.ok(csp.includes("script-src-attr 'none'"));assert.ok(!csp.includes("script-src 'unsafe-inline'"));
   r=await fetch(base,{method:'HEAD',headers:{Cookie:loginCookie}});assert.equal(await r.text(),'');
 });
