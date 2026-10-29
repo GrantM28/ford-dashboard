@@ -11,7 +11,19 @@ function cookie(name,value,age,req){return `${name}=${value}; HttpOnly; SameSite
 function json(data,status=200,extra={}){return new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...extra}})}
 function redirect(path,cookies=[]){const h=new Headers({'location':path,'cache-control':'no-store'});for(const c of cookies)h.append('set-cookie',c);return new Response(null,{status:302,headers:h})}
 function configured(env){return REQUIRED.filter(x=>!env[x])}
-function validConfig(env){for(const name of ['FORD_AUTH_URL','FORD_TOKEN_URL','FORD_API_BASE_URL','FORD_REDIRECT_URI']){let u=new URL(env[name]);if(u.protocol!=='https:')throw Error('HTTPS required')}if(env.SESSION_KEY.length<32)throw Error('Session key too short')}
+const FORD_AUTH_INIT='https://api.vehicle.ford.com/fcon-public/v1/auth/init';
+function authorizationEndpoint(env){
+ const endpoint=new URL(env.FORD_AUTH_URL);
+ const legacyHosts=['dah2vb2cprod.b2clogin.com','api.vehicle.ford.com'];
+ const isLegacy=legacyHosts.includes(endpoint.hostname)&&endpoint.pathname.endsWith('/oauth2/v2.0/authorize')&&endpoint.searchParams.get('p')?.toLowerCase()==='b2c_1a_fcon_authorize';
+ return isLegacy?new URL(FORD_AUTH_INIT):endpoint;
+}
+function publicEndpoint(value){try{const url=new URL(value);if(url.username||url.password)return null;for(const name of [...url.searchParams.keys()])if(!['p','country_code','language_code','locale','ui_locales'].includes(name))url.searchParams.delete(name);url.hash='';return url.href}catch{return null}}
+function requestAudit(request,env){
+ let endpoint=null,legacyEndpointCorrected=false;try{const candidate=authorizationEndpoint(env);legacyEndpointCorrected=candidate.href!==new URL(env.FORD_AUTH_URL).href;if(candidate.protocol==='https:'&&!candidate.username&&!candidate.password)endpoint=publicEndpoint(candidate.href)}catch{}
+ return {authorizationEndpoint:endpoint,configuredAuthorizationEndpoint:publicEndpoint(env.FORD_AUTH_URL),legacyEndpointCorrected,clientId:env.FORD_CLIENT_ID||null,redirectUri:env.FORD_REDIRECT_URI||null,responseType:'code',scopes:env.FORD_SCOPES||null,pkce:'S256',stateValidation:true,tokenEndpoint:publicEndpoint(env.FORD_TOKEN_URL),apiBaseUrl:publicEndpoint(env.FORD_API_BASE_URL),clientSecretConfigured:!!env.FORD_CLIENT_SECRET,browserLanguage:request.headers.get('accept-language')||null};
+}
+function validConfig(env){for(const name of ['FORD_AUTH_URL','FORD_TOKEN_URL','FORD_API_BASE_URL','FORD_REDIRECT_URI']){let u=new URL(env[name]);if(u.protocol!=='https:'||u.username||u.password||[...u.searchParams.keys()].some(key=>['client_secret','access_token','refresh_token','code'].includes(key)))throw Error('A credential-free HTTPS URL is required')}if(env.SESSION_KEY.length<32)throw Error('Session key too short')}
 function oauthFailure(request,reason,details={},cookies=[]){
  const parameters=new URLSearchParams({ford_error:reason});
  const allowed=['invalid_request','invalid_client','invalid_grant','invalid_scope','access_denied','unauthorized_client','server_error','temporarily_unavailable'];
@@ -25,13 +37,13 @@ function oauthFailure(request,reason,details={},cookies=[]){
  return redirect('/?'+parameters.toString()+'#connection',cookies);
 }
 async function handler(request,env){const url=new URL(request.url),path=url.pathname;
-if(path==='/api/ford/status'){const session=await open(cookieValue(request,'ford_session'),env,'session');return json({ready:configured(env).length===0,connected:!!session,missingKeys:configured(env),missing:configured(env).map(x=>({'FORD_AUTH_URL':'authorization URL','FORD_TOKEN_URL':'token URL','FORD_API_BASE_URL':'API base URL','FORD_SCOPES':'OAuth scopes','SESSION_KEY':'session encryption key','FORD_CLIENT_ID':'client ID','FORD_CLIENT_SECRET':'client secret','FORD_REDIRECT_URI':'redirect URI'}[x]))})}
+if(path==='/api/ford/status'){const session=await open(cookieValue(request,'ford_session'),env,'session');return json({ready:configured(env).length===0,connected:!!session,missingKeys:configured(env),requestAudit:requestAudit(request,env),missing:configured(env).map(x=>({'FORD_AUTH_URL':'authorization URL','FORD_TOKEN_URL':'token URL','FORD_API_BASE_URL':'API base URL','FORD_SCOPES':'OAuth scopes','SESSION_KEY':'session encryption key','FORD_CLIENT_ID':'client ID','FORD_CLIENT_SECRET':'client secret','FORD_REDIRECT_URI':'redirect URI'}[x]))})}
 if(path==='/api/ford/disconnect'){if(request.method!=='POST')return json({error:'Method not allowed'},405);if(request.headers.get('Origin')!==url.origin)return json({error:'Origin mismatch'},403);return json({disconnected:true},200,{'set-cookie':cookie('ford_session','',0,request)})}
 if(path==='/api/ford/connect'){
  if(configured(env).length)return oauthFailure(request,'configuration');try{validConfig(env)}catch{return oauthFailure(request,'invalid_configuration')}
  const state=b64(crypto.getRandomValues(new Uint8Array(32))),verifier=b64(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));
- const auth=new URL(env.FORD_AUTH_URL);auth.searchParams.set('client_id',env.FORD_CLIENT_ID);auth.searchParams.set('response_type','code');auth.searchParams.set('redirect_uri',env.FORD_REDIRECT_URI);auth.searchParams.set('scope',env.FORD_SCOPES);auth.searchParams.set('state',state);auth.searchParams.set('code_challenge',challenge);auth.searchParams.set('code_challenge_method','S256');
+ const auth=authorizationEndpoint(env);auth.searchParams.set('client_id',env.FORD_CLIENT_ID);auth.searchParams.set('response_type','code');auth.searchParams.set('redirect_uri',env.FORD_REDIRECT_URI);auth.searchParams.set('scope',env.FORD_SCOPES);auth.searchParams.set('state',state);auth.searchParams.set('code_challenge',challenge);auth.searchParams.set('code_challenge_method','S256');
  return redirect(auth.href,[cookie('ford_oauth',await seal({state,verifier,expires:Date.now()+600000},env,'oauth'),600,request)]);
 }
 if(path==='/api/ford/callback'){

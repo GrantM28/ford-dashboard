@@ -2,7 +2,7 @@
 
 A personal Ford vehicle dashboard, packaged as a dependency-free Node container for Unraid and Cloudflare Tunnel. Includes sample battery/range, tire pressure, health, charging and departure displays, metric search, unit switching, and CSV export.
 
-**Live Ford data is not connected yet.** Ford's authorization URL, token URL, API base URL, OAuth scopes and response schema are still needed. After authorization, All metrics can display original Ford JSON; overview cards remain clearly labeled demo until the response schema is mapped. No vehicle control commands are sent.
+**Vehicle consent and live response mapping are still required.** The FordConnect Query initializer, token URL and API base URL have been verified. Configure your credentials and authorize your vehicle. All metrics can display original Ford JSON; overview cards remain labeled demo until their response schema is mapped. No vehicle control commands are sent.
 
 ## 1. Publish your image from GitHub
 
@@ -52,10 +52,10 @@ Use **Add another Path, Port, Variable, Label or Device → Variable** for each 
 | `SESSION_KEY` | Generate once using `openssl rand -hex 32` |
 | `FORD_CLIENT_ID` | Your Ford client ID |
 | `FORD_CLIENT_SECRET` | Your Ford client secret |
-| `FORD_AUTH_URL` | Authorization endpoint from Ford documentation |
-| `FORD_TOKEN_URL` | Token endpoint from Ford documentation |
-| `FORD_API_BASE_URL` | API base URL from Ford documentation |
-| `FORD_SCOPES` | Exact OAuth scopes permitted by Ford |
+| `FORD_AUTH_URL` | `https://api.vehicle.ford.com/fcon-public/v1/auth/init` |
+| `FORD_TOKEN_URL` | `https://api.vehicle.ford.com/dah2vb2cprod.onmicrosoft.com/oauth2/v2.0/token?p=B2C_1A_FCON_AUTHORIZE` |
+| `FORD_API_BASE_URL` | `https://api.vehicle.ford.com/fcon-query` |
+| `FORD_SCOPES` | Your client ID followed by ` offline_access openid`, matching Ford’s Postman collection |
 | `FORD_REDIRECT_URI` | `https://ford.gmadi.me/api/ford/callback` |
 
 You can leave Ford values blank to run the demo; a dashboard password (plaintext or hash) and `SESSION_KEY` are required even in demo mode. Store credentials only in your Unraid container settings or local `.env`. The values stored on the previous hosted Site do not transfer to Unraid.
@@ -100,7 +100,7 @@ Replace or add the previous hosted callback in Ford's account linking settings w
 https://ford.gmadi.me/api/ford/callback
 ```
 
-Visit `https://ford.gmadi.me`, sign in using your dashboard username and password, then select **Connection → Continue with Ford** after the missing Ford endpoints and scopes are configured. Vehicle/account consent happens on Ford's own site. There is no ChatGPT sign-in requirement for this Docker deployment.
+Visit `https://ford.gmadi.me`, sign in using your dashboard username and password, then select **Connection → Continue with Ford** after the Ford credentials and request settings are configured. Vehicle/account consent happens on Ford's own site. There is no ChatGPT sign-in requirement for this Docker deployment.
 
 ## Alternative: Docker Compose
 
@@ -178,4 +178,16 @@ Dashboard JavaScript is served at `/assets/dashboard.js` with `data-cfasync="fal
 
 Connection failures now show the stage, safe OAuth error identifier, Azure B2C code, HTTP status when applicable, and correlation ID when Ford returns one. The same allowlisted identifiers appear in Unraid logs prefixed `[Ford OAuth]`. Raw provider descriptions, client secrets, tokens, and authorization codes are not logged or copied into diagnostic URLs.
 
-A public authorization request for this application's original client ID and registered callback returned `server_error` / `AADB2C90075`: the `RESTApiCallForUserInfo` exchange at step 3 returned BadRequest, before login. Both Ford's API-domain route and its published B2C route returned that failure. This identifies the failing Ford policy step but does not establish whether the cause is application registration, additional required request context, or a service issue. Ask Ford developer support to inspect the correlation ID and confirm the supported authorization entry URL for this app. See [Microsoft's B2C error-code reference](https://learn.microsoft.com/en-us/azure/active-directory-b2c/error-codes).
+### Authorization request audit and corrected entry flow
+
+The original B2C discovery endpoint is a later stage of Ford's flow, not its account-linking entry point. A direct request to it returned `server_error / AADB2C90075` at `RESTApiCallForUserInfo` step 3. The earlier conclusion that Ford support was needed before verifying the initializer was premature.
+
+The correct starting URL is `https://api.vehicle.ford.com/fcon-public/v1/auth/init`. It sets Ford's session and CSRF cookies and redirects the browser to Ford's consumer login at `login.ford.com`. Ford then owns its internal login callback at `/fcon-public/v1/auth/fma-callback`; our final registered callback stays `https://ford.gmadi.me/api/ford/callback`. These callbacks serve different stages and must not be substituted for each other.
+
+Live unauthenticated checks using the app's public client ID, exact registered callback, original scopes, random state, S256 PKCE and `Accept-Language: en-US,en;q=0.9` returned a 302 redirect to the Ford login host, then HTTP 200 from that login page, instead of an immediate app error. No user credentials, vehicle consent or token exchange were submitted. Ford's initializer requires a supported browser language; without Accept-Language the server-side test returned `Invalid locale: _`. Real browsers send their language header during the redirect.
+
+The app automatically migrates the previously recommended Ford B2C `B2C_1A_FCON_AUTHORIZE` authorization URLs to this initializer, including existing containers whose environment value still contains the old URL. Other custom authorization URLs are preserved. Prefer updating `FORD_AUTH_URL` to the initializer explicitly.
+
+**Connection → Request details sent to Ford** shows the effective endpoint, configured endpoint, client ID, callback, scopes, token and API URLs, PKCE method, and incoming browser language. It never shows the client secret, authorization code, token, state or verifier. The secret is sent only in the server-side token POST, alongside the code, scopes, matching redirect URI and verifier. Final user login, consent, token issuance and live vehicle data require verification by the vehicle owner.
+
+Sources: [Ford’s account-linking frontend](https://developer.ford.com/chunk-CMEZLF5K.js), [the Ford initializer](https://api.vehicle.ford.com/fcon-public/v1/auth/init), and [evcc’s FordConnect Query OAuth implementation](https://github.com/evcc-io/evcc/blob/master/vehicle/ford/query/oauth2.go), used as a reference and confirmed against the live Ford response.
