@@ -6,11 +6,14 @@ services:
     restart: unless-stopped
     ports:
       - "${FORDMETRICS_PORT:-3021}:3021"
+    volumes:
+      - "${FORDMETRICS_DATA_DIR:-/mnt/user/appdata/fordmetrics}:/data"
     env_file: .env
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-https://ford.gmadi.me}
       HOST: 0.0.0.0
       PORT: 3021
+      DATA_DIR: /data
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

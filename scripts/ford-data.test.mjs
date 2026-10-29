@@ -15,3 +15,8 @@ test('wrapper objects and telemetry-only responses are supported without a fake 
 test('unknown health response is not claimed to mean everything is healthy',()=>{assert.equal(normalizeFordSnapshot({garage,telemetry,alerts:{unexpected:'data'}}).healthRecognized,false);assert.equal(normalizeFordSnapshot({garage,telemetry,alerts:[]}).healthRecognized,true)});
 
 test('empty departure-time wrapper does not erase the reported telemetry schedule',()=>{const s=normalizeFordSnapshot({garage,telemetry,'departure-times':{}});assert.equal(s.departures.length,2);assert.equal(s.departureSource,'Telemetry configuration');assert.equal(s.departureUpdatedAt,telemetry.metrics.configurations.xevDepartureSchedulesSetting.updateTime)});
+<<<<<<< HEAD
+=======
+
+test('capacity-based health uses kWh against the 91 kWh new baseline, not charge percentage',()=>{const t=structuredClone(telemetry);t.metrics.xevBatteryCapacity.value=89.9;const s=normalizeFordSnapshot({garage,telemetry:t});assert.equal(s.readings.capacity.unit,'kWh');assert.ok(Math.abs(s.batteryHealth.percent-98.7912087912)<0.000001);assert.equal(s.batteryHealth.percent.toFixed(1),'98.8');assert.equal(s.batteryHealth.capacityKwh,89.9);assert.equal(s.readings.soc.value,64);assert.equal(normalizeFordSnapshot({}).batteryHealth,null);assert.ok(Math.abs(normalizeFordSnapshot({garage,telemetry:t},null,100).batteryHealth.percent-89.9)<0.000001)});
+>>>>>>> 672bd30 (ui changes)

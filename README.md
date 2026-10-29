@@ -41,7 +41,7 @@ Go to **Docker → Add Container**, enable Advanced View if necessary, and enter
 | Privileged | Off |
 | Extra Parameters | `--read-only --cap-drop=ALL --security-opt=no-new-privileges` |
 
-Use **Add another Path, Port, Variable, Label or Device → Variable** for each entry below. The supplied `unraid/fordmetrics.xml` is an optional reusable template with the same fields; change its image repository before using it. No appdata volume is needed. The image runs as the non-root `node` user.
+Use **Add another Path, Port, Variable, Label or Device → Variable** for each entry below. The supplied `unraid/fordmetrics.xml` is an optional reusable template with the same fields; change its image repository before using it. Add a read/write Path mapping from `/mnt/user/appdata/fordmetrics` on Unraid to `/data` in the container. This preserves your encrypted Ford authorization across updates. The directory must be writable by UID 1000 (the container’s node user). The image runs as the non-root `node` user.
 
 | Environment variable | Value |
 | --- | --- |
@@ -60,7 +60,7 @@ Use **Add another Path, Port, Variable, Label or Device → Variable** for each 
 
 You can leave Ford values blank to run the demo; a dashboard password (plaintext or hash) and `SESSION_KEY` are required even in demo mode. Store credentials only in your Unraid container settings or local `.env`. The values stored on the previous hosted Site do not transfer to Unraid.
 
-Keep `SESSION_KEY` stable across container updates. Signing out revokes this browser's dashboard session and clears its Ford cookies. Dashboard sessions are held in server memory and end on container restart, after 30 minutes idle, or after eight hours total. Re-sign in after updating the container. Change the dashboard password/hash in Unraid and restart the container to revoke every dashboard session. Ford sessions expire after at most one hour and require reconnecting.
+Keep `SESSION_KEY` stable across container updates. Signing out revokes this browser's dashboard session; your encrypted Ford authorization remains saved on the server. Dashboard sessions are held in server memory and end on container restart, after 30 minutes idle, or after eight hours total. Re-sign in after updating the container. Change the dashboard password/hash in Unraid and restart the container to revoke every dashboard session. Ford access tokens renew automatically using the refresh token, following the Refresh Token Exchange in Ford’s supplied Postman collection. Tokens are encrypted with AES-256-GCM in `/data/ford-connection.enc`, bound to SESSION_KEY, your app origin, and client ID. Keep the `/data` volume and SESSION_KEY stable. Existing installations must authorize Ford once after this update because older versions did not save refresh tokens. Explicit Ford Disconnect deletes the saved connection; revoked or expired Ford grants can still require reconnecting. Temporary Ford renewal failures retain your saved connection. A changed encryption key cannot decrypt the old connection.
 
 The app now has a dedicated `/login` screen rather than a browser Basic Auth prompt. Ten failed attempts within 15 minutes trigger a global cooldown, suitable for this single-owner dashboard; the limiter never trusts client-provided IP headers. Only four password checks run concurrently. Session identifiers and CSRF tokens are not stored in localStorage. Use your password manager's normal username/password autofill on the sign-in screen.
 
@@ -132,7 +132,7 @@ Docker:
 
 ```sh
 docker build -t fordmetrics:local .
-docker run -d --name fordmetrics --env-file .env -p 3021:3021 --read-only --cap-drop=ALL --security-opt=no-new-privileges fordmetrics:local
+docker run -d --name fordmetrics --env-file .env -p 3021:3021 -v /mnt/user/appdata/fordmetrics:/data --read-only --cap-drop=ALL --security-opt=no-new-privileges fordmetrics:local
 ```
 
 Node 24+, with no package installation:
@@ -205,3 +205,22 @@ Ford's displaySystemOfMeasure setting does not change the canonical metric paylo
 A vehicle update older than 30 minutes is labeled last-known/stale. Each card/metric uses its own source timestamp as available; the time the API response was fetched is separate. Some vehicle records may update at different times. The app does not invent climate readings, charge targets or session history when Ford omits them. Unsupported schedule/wallbox response structures remain inspectable as original JSON, while known departure schedules can be read from telemetry's xevDepartureSchedulesSetting configuration.
 
 The vehicle graphic is an illustration, not a live vehicle photo. Coordinates stay in the authenticated dashboard without external map requests. Raw vehicle responses and selections remain in browser memory; the app does not persist a telemetry history or put vehicle readings in localStorage. Only the unit preference is stored locally. Automated tests and preview fixtures use synthetic identities and coordinates, never the owner's supplied VIN or location.
+<<<<<<< HEAD
+=======
+
+## Battery health and readable metrics
+
+The dashboard uses Ford’s `xevBatteryCapacity` as usable capacity in **kWh**, distinct from the state-of-charge percentage. Estimated state of health is `reported capacity / new capacity × 100`: **89.9 / 91 × 100 = 98.8%**. The new-capacity baseline defaults to 91 kWh; optionally set `FORD_NEW_BATTERY_CAPACITY_KWH` for another vehicle. This capacity-based estimate is not a battery diagnostic test. Missing capacity remains unavailable.
+
+Metrics use readable names, explicit converted units, category filters, search, and per-reading Ford timestamps. Original JSON is available in a collapsed inspector. Dashboard login remains separate from Ford authorization.
+
+Prepare the Unraid appdata directory before the first launch:
+
+```sh
+mkdir -p /mnt/user/appdata/fordmetrics
+chown 1000:1000 /mnt/user/appdata/fordmetrics
+chmod 700 /mnt/user/appdata/fordmetrics
+```
+
+In the container editor add a Path: host `/mnt/user/appdata/fordmetrics`, container `/data`, access Read/Write. Keep host and container port 3021 and all existing credentials. Update the image, then authorize Ford once to save a refresh token. Connection settings will confirm that encrypted persistent storage and automatic renewal are active.
+>>>>>>> 672bd30 (ui changes)

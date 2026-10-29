@@ -18,3 +18,10 @@
 !scripts/ford-data.test.mjs
 !scripts/fixtures/
 !scripts/fixtures/ford.mjs
+<<<<<<< HEAD
+=======
+
+!scripts/ford-token-store.mjs
+
+!web/dashboard.css
+>>>>>>> 672bd30 (ui changes)

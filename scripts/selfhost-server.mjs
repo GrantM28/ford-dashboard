@@ -2,6 +2,7 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createAuth, passwordRecord } from './dashboard-auth.mjs';
 import worker from '../worker/dashboard.js';
+import { createFordTokenStore } from './ford-token-store.mjs';
 
 export function validateEnvironment(env) {
   passwordRecord(env);
@@ -19,6 +20,7 @@ function policy() {
 export function createDashboardServer(env = process.env, options = {}) {
   const origin = validateEnvironment(env);
   const auth = createAuth(env, origin, options.now || Date.now);
+  const fordStore = options.fordTokenStore || createFordTokenStore({...env,APP_ORIGIN:origin},{now:options.now||Date.now});
   const server = http.createServer(async (req, res) => {
     const json = (data, status = 200) => { res.writeHead(status, {'Content-Type':'application/json'});res.end(JSON.stringify(data)); };
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');
@@ -56,7 +58,7 @@ export function createDashboardServer(env = process.env, options = {}) {
       const headers = new Headers();
       for (const [name,value] of Object.entries(req.headers)) if (value !== undefined && !['authorization','host','content-length','transfer-encoding'].includes(name)) headers.set(name,Array.isArray(value)?value.join(', '):value);
       const request = new Request(target,{method:req.method==='HEAD'?'GET':req.method,headers});
-      const response = await worker.fetch(request,{...env,FORD_REDIRECT_URI:env.FORD_REDIRECT_URI || `${origin}/api/ford/callback`});
+      const response = await worker.fetch(request,{...env,FORD_TOKEN_STORE:fordStore,FORD_REDIRECT_URI:env.FORD_REDIRECT_URI || `${origin}/api/ford/callback`});
       const body = Buffer.from(await response.arrayBuffer());
       res.statusCode=response.status;
       for (const [name,value] of response.headers) if (!['set-cookie','content-security-policy','referrer-policy','cache-control'].includes(name)) res.setHeader(name,value);

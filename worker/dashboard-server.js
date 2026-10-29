@@ -37,8 +37,18 @@ function oauthFailure(request,reason,details={},cookies=[]){
  return redirect('/?'+parameters.toString()+'#connection',cookies);
 }
 async function handler(request,env){const url=new URL(request.url),path=url.pathname;
+<<<<<<< HEAD
 if(path==='/api/ford/status'){const session=await open(cookieValue(request,'ford_session'),env,'session');return json({ready:configured(env).length===0,connected:!!session,missingKeys:configured(env),requestAudit:requestAudit(request,env),missing:configured(env).map(x=>({'FORD_AUTH_URL':'authorization URL','FORD_TOKEN_URL':'token URL','FORD_API_BASE_URL':'API base URL','FORD_SCOPES':'OAuth scopes','SESSION_KEY':'session encryption key','FORD_CLIENT_ID':'client ID','FORD_CLIENT_SECRET':'client secret','FORD_REDIRECT_URI':'redirect URI'}[x]))})}
 if(path==='/api/ford/disconnect'){if(request.method!=='POST')return json({error:'Method not allowed'},405);if(request.headers.get('Origin')!==url.origin)return json({error:'Origin mismatch'},403);return json({disconnected:true},200,{'set-cookie':cookie('ford_session','',0,request)})}
+=======
+if(path==='/api/ford/status'){
+ const legacy=await open(cookieValue(request,'ford_session'),env,'session');let connection=null;
+ if(env.FORD_TOKEN_STORE){connection=await env.FORD_TOKEN_STORE.status();if(!connection.connected&&legacy?.access_token)connection={...connection,needsReconnect:true,legacySession:true};}
+ const baseline=Number(env.FORD_NEW_BATTERY_CAPACITY_KWH)||91;
+ return json({ready:configured(env).length===0,connected:connection?connection.connected:!!legacy,connection,newBatteryCapacityKwh:baseline>0?baseline:91,missingKeys:configured(env),requestAudit:requestAudit(request,env),missing:configured(env).map(x=>({'FORD_AUTH_URL':'authorization URL','FORD_TOKEN_URL':'token URL','FORD_API_BASE_URL':'API base URL','FORD_SCOPES':'OAuth scopes','SESSION_KEY':'session encryption key','FORD_CLIENT_ID':'client ID','FORD_CLIENT_SECRET':'client secret','FORD_REDIRECT_URI':'redirect URI'}[x]))});
+}
+if(path==='/api/ford/disconnect'){if(request.method!=='POST')return json({error:'Method not allowed'},405);if(request.headers.get('Origin')!==url.origin)return json({error:'Origin mismatch'},403);if(env.FORD_TOKEN_STORE)await env.FORD_TOKEN_STORE.clear();return json({disconnected:true},200,{'set-cookie':cookie('ford_session','',0,request)})}
+>>>>>>> 672bd30 (ui changes)
 if(path==='/api/ford/connect'){
  if(configured(env).length)return oauthFailure(request,'configuration');try{validConfig(env)}catch{return oauthFailure(request,'invalid_configuration')}
  const state=b64(crypto.getRandomValues(new Uint8Array(32))),verifier=b64(crypto.getRandomValues(new Uint8Array(32)));
@@ -59,6 +69,10 @@ if(path==='/api/ford/callback'){
  const r=await fetch(env.FORD_TOKEN_URL,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:url.searchParams.get('code'),redirect_uri:env.FORD_REDIRECT_URI,client_id:env.FORD_CLIENT_ID,client_secret:env.FORD_CLIENT_SECRET,scope:env.FORD_SCOPES,code_verifier:pending.verifier}),signal:AbortSignal.timeout(20000),redirect:'error'});
  if(!r.ok){let failure={};try{failure=await r.json()}catch{}return oauthFailure(request,'token_exchange',{error:failure.error,error_description:failure.error_description,http:r.status},[clear])}let data;try{data=await r.json()}catch{return oauthFailure(request,'token_payload',{},[clear])}if(typeof data.access_token!=='string'||!data.access_token)return oauthFailure(request,'token_payload',{},[clear]);
  const seconds=Math.min(Number(data.expires_in)||3600,3600);if(!Number.isFinite(seconds)||seconds<=0)return oauthFailure(request,'token_expired',{},[clear]);
+<<<<<<< HEAD
+=======
+ if(env.FORD_TOKEN_STORE){try{await env.FORD_TOKEN_STORE.save({...data,expires:Date.now()+seconds*1000});}catch{return oauthFailure(request,'storage_unavailable',{},[clear])}return redirect('/#overview',[clear,cookie('ford_session','linked',30*86400,request)]);}
+>>>>>>> 672bd30 (ui changes)
  const encrypted=await seal({access_token:data.access_token,expires:Date.now()+seconds*1000},env,'session');
  if(encrypted.length>3600)return oauthFailure(request,'token_storage_limit',{},[clear]);
  return redirect('/#metrics',[clear,cookie('ford_session',encrypted,seconds,request)]);
@@ -67,9 +81,17 @@ if(path==='/api/ford/callback'){
 if(path.startsWith('/api/ford/data/')){
  if(request.method!=='GET')return json({error:'Method not allowed'},405);
  const route=ROUTES[path.slice('/api/ford/data/'.length)];if(!route)return json({error:'Unknown data endpoint'},404);
- const session=await open(cookieValue(request,'ford_session'),env,'session');if(!session)return json({error:'Authorize Ford first, or reconnect if your session expired.'},401);
+ let accessToken;
+ if(env.FORD_TOKEN_STORE){try{accessToken=await env.FORD_TOKEN_STORE.access()}catch(error){return json({error:error.message,reconnectRequired:error.code==='reconnect_required'},error.code==='reconnect_required'?401:503)}}
+ else {const session=await open(cookieValue(request,'ford_session'),env,'session');if(!session)return json({error:'Authorize Ford first, or reconnect if your session expired.',reconnectRequired:true},401);accessToken=session.access_token;}
  validConfig(env);const target=new URL(env.FORD_API_BASE_URL.replace(/\/$/,'')+route);
+<<<<<<< HEAD
  const r=await fetch(target,{headers:{Authorization:'Bearer '+session.access_token,Accept:'application/json'},signal:AbortSignal.timeout(20000),redirect:'error'});
+=======
+ const send=token=>fetch(target,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(20000),redirect:'error'});
+ let r=await send(accessToken);
+ if(r.status===401&&env.FORD_TOKEN_STORE){try{const renewed=await env.FORD_TOKEN_STORE.access({force:true,rejectedToken:accessToken});r=await send(renewed)}catch(error){return json({error:error.message,reconnectRequired:error.code==='reconnect_required'},error.code==='reconnect_required'?401:503)}}
+>>>>>>> 672bd30 (ui changes)
  if(!r.ok){const limited=r.status===429;return json({error:limited?'Ford rate limit reached. Wait at least a minute before refreshing this endpoint.':`Ford returned HTTP ${r.status}. Check consent and endpoint availability.`},[401,403,404,429].includes(r.status)?r.status:502,limited?{'Retry-After':String(Math.min(3600,Math.max(60,Number(r.headers.get('retry-after'))||60)))}:{})}
  const text=await r.text();if(text.length>2000000)return json({error:'Response exceeds display limit'},502);try{return json(JSON.parse(text))}catch{return json({error:'Ford returned a non-JSON response. Check the API base URL.'},502)}
 }

@@ -26,4 +26,6 @@
   <Config Name="FORD_SCOPES" Target="FORD_SCOPES" Default="" Mode="" Description="Exact scopes from Ford developer documentation." Type="Variable" Display="always" Required="false" Mask="false" />
   <Config Name="FORD_REDIRECT_URI" Target="FORD_REDIRECT_URI" Default="https://ford.gmadi.me/api/ford/callback" Mode="" Description="Register this exact URL in Ford account linking settings." Type="Variable" Display="always" Required="false" Mask="false">https://ford.gmadi.me/api/ford/callback</Config>
   <Config Name="DASHBOARD_PASSWORD_HASH" Target="DASHBOARD_PASSWORD_HASH" Default="" Mode="" Description="Optional scrypt password hash; takes precedence over plaintext password." Type="Variable" Display="always" Required="false" Mask="true" />
+  <Config Name="Appdata" Target="/data" Default="/mnt/user/appdata/fordmetrics" Mode="rw" Description="Encrypted saved Ford connection. Keep this path and SESSION_KEY stable across updates." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/fordmetrics</Config>
+  <Config Name="New battery capacity (kWh)" Target="FORD_NEW_BATTERY_CAPACITY_KWH" Default="91" Mode="" Description="Reference usable battery capacity for estimated capacity-based SOH." Type="Variable" Display="always" Required="false" Mask="false">91</Config>
 </Container>
