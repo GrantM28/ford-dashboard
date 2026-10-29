@@ -14,11 +14,7 @@ async function stop(s){s.closeAllConnections();await new Promise(resolve=>s.clos
 before(async()=>{
   ({server,url:base}=await start());
   globalThis.fetch=async(input,options)=>{
-<<<<<<< HEAD
-    if(String(input)===env.FORD_TOKEN_URL){assert.equal(options.body.get('client_secret'),env.FORD_CLIENT_SECRET);assert.equal(options.body.get('scope'),env.FORD_SCOPES);return Response.json({access_token:'mock-access-token',expires_in:1800});}
-=======
     if(String(input)===env.FORD_TOKEN_URL){assert.equal(options.body.get('client_secret'),env.FORD_CLIENT_SECRET);assert.equal(options.body.get('scope'),env.FORD_SCOPES);return Response.json({access_token:'mock-access-token',refresh_token:'mock-refresh-token',expires_in:1800});}
->>>>>>> 672bd30 (ui changes)
     if(String(input)==='https://ford.test/v1/garage'){assert.equal(options.headers.Authorization,'Bearer mock-access-token');if(garageRateLimited)return Response.json({error:'Too many requests'},{status:429,headers:{'Retry-After':'90'}});return Response.json({vehicles:[{model:'Test Ford'}]});}
     return networkFetch(input,options);
   };
@@ -107,8 +103,5 @@ test('invalid callback state remains rejected even when a provider error is supp
 });
 
 test('Ford throttling preserves HTTP 429 and retry timing for the dashboard',async()=>{let r=await fetch(base+'/api/ford/connect',{headers:{Cookie:loginCookie},redirect:'manual'});const authUrl=new URL(r.headers.get('location'));const oauth=jar(r);r=await fetch(base+'/api/ford/callback?state='+authUrl.searchParams.get('state')+'&code=fixture-code',{headers:{Cookie:loginCookie+'; '+oauth},redirect:'manual'});const ford=jar(r);garageRateLimited=true;try{r=await fetch(base+'/api/ford/data/garage',{headers:{Cookie:loginCookie+'; '+ford}});assert.equal(r.status,429);assert.equal(r.headers.get('retry-after'),'90');assert.ok((await r.json()).error.includes('rate limit'));}finally{garageRateLimited=false}});
-<<<<<<< HEAD
-=======
 
 test('Ford authorization survives dashboard logout and a fresh browser login without Ford cookies',async()=>{const other=await start();try{let r=await login(other.url);const cookie=jar(r);r=await fetch(other.url+'/api/auth/session',{headers:{Cookie:cookie}});const token=(await r.json()).csrf;r=await fetch(other.url+'/api/ford/connect',{headers:{Cookie:cookie},redirect:'manual'});const auth=new URL(r.headers.get('location'));const oauth=jar(r);r=await fetch(other.url+'/api/ford/callback?state='+auth.searchParams.get('state')+'&code=fixture-code',{headers:{Cookie:cookie+'; '+oauth},redirect:'manual'});assert.equal(r.status,302);r=await fetch(other.url+'/api/auth/logout',{method:'POST',headers:{Cookie:cookie,Origin:env.APP_ORIGIN,'X-CSRF-Token':token}});assert.equal(r.status,200);r=await login(other.url);const fresh=jar(r);r=await fetch(other.url+'/api/ford/status',{headers:{Cookie:fresh}});const status=await r.json();assert.equal(status.connected,true);assert.equal(status.connection.canRefresh,true);assert.ok(!JSON.stringify(status).includes('mock-refresh-token'));r=await fetch(other.url+'/api/ford/data/garage',{headers:{Cookie:fresh}});assert.equal(r.status,200);}finally{await stop(other.server)}});
->>>>>>> 672bd30 (ui changes)

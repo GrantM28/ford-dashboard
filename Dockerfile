@@ -2,11 +2,7 @@
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json ./
-<<<<<<< HEAD
-COPY web/index.html web/ford-data.mjs web/dashboard-ui.js ./web/
-=======
 COPY web/index.html web/ford-data.mjs web/dashboard-ui.js web/dashboard.css ./web/
->>>>>>> 672bd30 (ui changes)
 COPY worker/dashboard-server.js worker/dashboard-server.js
 COPY scripts/build-dashboard.mjs scripts/build-dashboard.mjs
 RUN node scripts/build-dashboard.mjs --selfhost

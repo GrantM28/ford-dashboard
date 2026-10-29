@@ -6,11 +6,7 @@
   "scripts": {
     "build": "node scripts/build-dashboard.mjs",
     "dev": "node scripts/preview-dashboard.mjs",
-<<<<<<< HEAD
-    "test": "node --test scripts/server.test.mjs scripts/selfhost.test.mjs scripts/ford-data.test.mjs",
-=======
     "test": "node --test scripts/server.test.mjs scripts/selfhost.test.mjs scripts/ford-data.test.mjs scripts/ford-token-store.test.mjs",
->>>>>>> 672bd30 (ui changes)
     "start": "node scripts/selfhost-server.mjs",
     "build:docker": "node scripts/build-dashboard.mjs --selfhost"
   }

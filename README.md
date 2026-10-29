@@ -205,8 +205,6 @@ Ford's displaySystemOfMeasure setting does not change the canonical metric paylo
 A vehicle update older than 30 minutes is labeled last-known/stale. Each card/metric uses its own source timestamp as available; the time the API response was fetched is separate. Some vehicle records may update at different times. The app does not invent climate readings, charge targets or session history when Ford omits them. Unsupported schedule/wallbox response structures remain inspectable as original JSON, while known departure schedules can be read from telemetry's xevDepartureSchedulesSetting configuration.
 
 The vehicle graphic is an illustration, not a live vehicle photo. Coordinates stay in the authenticated dashboard without external map requests. Raw vehicle responses and selections remain in browser memory; the app does not persist a telemetry history or put vehicle readings in localStorage. Only the unit preference is stored locally. Automated tests and preview fixtures use synthetic identities and coordinates, never the owner's supplied VIN or location.
-<<<<<<< HEAD
-=======
 
 ## Battery health and readable metrics
 
@@ -223,4 +221,3 @@ chmod 700 /mnt/user/appdata/fordmetrics
 ```
 
 In the container editor add a Path: host `/mnt/user/appdata/fordmetrics`, container `/data`, access Read/Write. Keep host and container port 3021 and all existing credentials. Update the image, then authorize Ford once to save a refresh token. Connection settings will confirm that encrypted persistent storage and automatic renewal are active.
->>>>>>> 672bd30 (ui changes)
