@@ -12,11 +12,23 @@ function json(data,status=200,extra={}){return new Response(JSON.stringify(data)
 function redirect(path,cookies=[]){const h=new Headers({'location':path,'cache-control':'no-store'});for(const c of cookies)h.append('set-cookie',c);return new Response(null,{status:302,headers:h})}
 function configured(env){return REQUIRED.filter(x=>!env[x])}
 function validConfig(env){for(const name of ['FORD_AUTH_URL','FORD_TOKEN_URL','FORD_API_BASE_URL','FORD_REDIRECT_URI']){let u=new URL(env[name]);if(u.protocol!=='https:')throw Error('HTTPS required')}if(env.SESSION_KEY.length<32)throw Error('Session key too short')}
+function oauthFailure(request,reason,details={},cookies=[]){
+ const parameters=new URLSearchParams({ford_error:reason});
+ const allowed=['invalid_request','invalid_client','invalid_grant','invalid_scope','access_denied','unauthorized_client','server_error','temporarily_unavailable'];
+ const provider=allowed.includes(details.error)?details.error:null;
+ const description=typeof details.error_description==='string'?details.error_description.slice(0,4000):'';
+ const code=description.match(/\bAADB2C[0-9]{5,8}\b/)?.[0];
+ const correlation=description.match(/Correlation ID:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)?.[1];
+ if(provider)parameters.set('ford_provider',provider);if(code)parameters.set('ford_code',code);if(correlation)parameters.set('ford_correlation',correlation);
+ if(Number.isInteger(details.http)&&details.http>=100&&details.http<600)parameters.set('ford_http',String(details.http));
+ console.warn('[Ford OAuth]',JSON.stringify(Object.fromEntries(parameters)));
+ return redirect('/?'+parameters.toString()+'#connection',cookies);
+}
 async function handler(request,env){const url=new URL(request.url),path=url.pathname;
 if(path==='/api/ford/status'){const session=await open(cookieValue(request,'ford_session'),env,'session');return json({ready:configured(env).length===0,connected:!!session,missingKeys:configured(env),missing:configured(env).map(x=>({'FORD_AUTH_URL':'authorization URL','FORD_TOKEN_URL':'token URL','FORD_API_BASE_URL':'API base URL','FORD_SCOPES':'OAuth scopes','SESSION_KEY':'session encryption key','FORD_CLIENT_ID':'client ID','FORD_CLIENT_SECRET':'client secret','FORD_REDIRECT_URI':'redirect URI'}[x]))})}
 if(path==='/api/ford/disconnect'){if(request.method!=='POST')return json({error:'Method not allowed'},405);if(request.headers.get('Origin')!==url.origin)return json({error:'Origin mismatch'},403);return json({disconnected:true},200,{'set-cookie':cookie('ford_session','',0,request)})}
 if(path==='/api/ford/connect'){
- if(configured(env).length)return redirect('/?ford_error=configuration#connection');validConfig(env);
+ if(configured(env).length)return oauthFailure(request,'configuration');try{validConfig(env)}catch{return oauthFailure(request,'invalid_configuration')}
  const state=b64(crypto.getRandomValues(new Uint8Array(32))),verifier=b64(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));
  const auth=new URL(env.FORD_AUTH_URL);auth.searchParams.set('client_id',env.FORD_CLIENT_ID);auth.searchParams.set('response_type','code');auth.searchParams.set('redirect_uri',env.FORD_REDIRECT_URI);auth.searchParams.set('scope',env.FORD_SCOPES);auth.searchParams.set('state',state);auth.searchParams.set('code_challenge',challenge);auth.searchParams.set('code_challenge_method','S256');
@@ -25,16 +37,20 @@ if(path==='/api/ford/connect'){
 if(path==='/api/ford/callback'){
  const pending=await open(cookieValue(request,'ford_oauth'),env,'oauth');
  const clear=cookie('ford_oauth','',0,request);
- if(!pending||pending.state!==url.searchParams.get('state')||!url.searchParams.get('code')||url.searchParams.has('error'))return redirect('/?ford_error=authorization#connection',[clear]);
- if(configured(env).length)return redirect('/?ford_error=configuration#connection',[clear]);validConfig(env);
+ const details={error:url.searchParams.get('error'),error_description:url.searchParams.get('error_description')};
+ if(!pending)return oauthFailure(request,'state_missing',details,[clear]);
+ if(pending.state!==url.searchParams.get('state'))return oauthFailure(request,'state_mismatch',{},[clear]);
+ if(url.searchParams.has('error'))return oauthFailure(request,'provider_error',details,[clear]);
+ if(!url.searchParams.get('code'))return oauthFailure(request,'code_missing',{},[clear]);
+ if(configured(env).length)return oauthFailure(request,'configuration',{},[clear]);try{validConfig(env)}catch{return oauthFailure(request,'invalid_configuration',{},[clear])}
  try{
  const r=await fetch(env.FORD_TOKEN_URL,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:url.searchParams.get('code'),redirect_uri:env.FORD_REDIRECT_URI,client_id:env.FORD_CLIENT_ID,client_secret:env.FORD_CLIENT_SECRET,scope:env.FORD_SCOPES,code_verifier:pending.verifier}),signal:AbortSignal.timeout(20000),redirect:'error'});
- if(!r.ok)throw Error('Token exchange failed');const data=await r.json();if(typeof data.access_token!=='string'||!data.access_token)throw Error('Missing token');
- const seconds=Math.min(Number(data.expires_in)||3600,3600);if(seconds<=0)throw Error('Expired token');
+ if(!r.ok){let failure={};try{failure=await r.json()}catch{}return oauthFailure(request,'token_exchange',{error:failure.error,error_description:failure.error_description,http:r.status},[clear])}let data;try{data=await r.json()}catch{return oauthFailure(request,'token_payload',{},[clear])}if(typeof data.access_token!=='string'||!data.access_token)return oauthFailure(request,'token_payload',{},[clear]);
+ const seconds=Math.min(Number(data.expires_in)||3600,3600);if(!Number.isFinite(seconds)||seconds<=0)return oauthFailure(request,'token_expired',{},[clear]);
  const encrypted=await seal({access_token:data.access_token,expires:Date.now()+seconds*1000},env,'session');
- if(encrypted.length>3600)throw Error('Token exceeds cookie storage limit');
+ if(encrypted.length>3600)return oauthFailure(request,'token_storage_limit',{},[clear]);
  return redirect('/#metrics',[clear,cookie('ford_session',encrypted,seconds,request)]);
- }catch{return redirect('/?ford_error=token_exchange#connection',[clear])}
+ }catch{return oauthFailure(request,'token_network',{},[clear])}
 }
 if(path.startsWith('/api/ford/data/')){
  if(request.method!=='GET')return json({error:'Method not allowed'},405);
@@ -45,8 +61,9 @@ if(path.startsWith('/api/ford/data/')){
  if(!r.ok)return json({error:`Ford returned HTTP ${r.status}. Confirm endpoint permissions and request parameters in your Swagger documentation.`},r.status===401?401:502);
  const text=await r.text();if(text.length>2000000)return json({error:'Response exceeds display limit'},502);try{return json(JSON.parse(text))}catch{return json({error:'Ford returned a non-JSON response. Check the API base URL.'},502)}
 }
+if(path==='/assets/dashboard.js')return new Response(DASHBOARD_SCRIPT,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 if(path.startsWith('/api/'))return json({error:'Not found'},404);
 if(path!=='/'&&path!=='/index.html')return new Response('Not found',{status:404});
-return new Response(HTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'same-origin','content-security-policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com"}})
+return new Response(HTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'same-origin','content-security-policy':"default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com"}})
 }
 export default {async fetch(request,env){try{return await handler(request,env)}catch{return json({error:'The Ford service could not complete this request. Check server configuration and try again.'},502)}}};

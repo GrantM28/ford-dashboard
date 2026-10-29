@@ -48,9 +48,9 @@ test('login rejects cross-origin submissions, invalid CSRF, and oversized input'
 test('incorrect login gives a generic failure and no dashboard session',async()=>{
   for(const [password,username] of [['wrong','admin'],['wrong','unknown']]){const r=await login(base,password,username);assert.equal(r.status,401);assert.ok((await r.text()).includes('Username or password is incorrect.'));assert.ok(!r.headers.get('set-cookie').includes('__Host-fm_session='));}
 });
-test('authenticated dashboard has hash-based CSP and no inline JS handlers or external fonts',async()=>{
-  let r=await fetch(base,{headers:{Cookie:loginCookie}});assert.equal(r.status,200);let html=await r.text();assert.ok(html.includes('Your car, in focus.'));assert.ok(html.includes('Sign out'));assert.ok(!/\son(?:click|input)=/.test(html));assert.ok(!html.includes('fonts.googleapis'));
-  let csp=r.headers.get('content-security-policy');assert.ok(csp.includes("script-src 'sha256-"));assert.ok(csp.includes("script-src-attr 'none'"));assert.ok(!csp.includes("script-src 'unsafe-inline'"));
+test('authenticated dashboard uses an external script, strict CSP, and no inline JS handlers or external fonts',async()=>{
+  let r=await fetch(base,{headers:{Cookie:loginCookie}});assert.equal(r.status,200);let html=await r.text();assert.ok(html.includes('FordMetrics — Your car, in focus'));assert.ok(html.includes('Sign out'));assert.ok(!/\son(?:click|input)=/.test(html));assert.ok(!html.includes('fonts.googleapis'));
+  let csp=r.headers.get('content-security-policy');assert.ok(csp.includes("script-src 'self'"));assert.ok(html.includes('data-cfasync="false" src="/assets/dashboard.js"'));assert.ok(!html.includes('<script>'));assert.ok(csp.includes("script-src-attr 'none'"));assert.ok(!csp.includes("script-src 'unsafe-inline'"));
   r=await fetch(base,{method:'HEAD',headers:{Cookie:loginCookie}});assert.equal(await r.text(),'');
 });
 test('mutations require both correct Origin and the session-specific CSRF token',async()=>{
@@ -84,4 +84,20 @@ test('favicon and a second login tab do not invalidate an open sign-in form',asy
   const f=await form();let r=await fetch(base+'/favicon.ico');assert.equal(r.status,204);assert.equal(r.headers.get('set-cookie'),null);
   r=await fetch(base+'/login',{headers:{Cookie:f.cookie},redirect:'manual'});assert.equal(jar(r),f.cookie);
   r=await fetch(base+'/login',{method:'POST',redirect:'manual',headers:{Origin:env.APP_ORIGIN,Cookie:f.cookie,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:'admin',password:env.DASHBOARD_PASSWORD,csrf:f.token})});assert.equal(r.status,303);
+});
+
+test('dashboard JavaScript is authenticated and served independently of HTML rewriting',async()=>{
+ let r=await fetch(base+'/assets/dashboard.js',{redirect:'manual'});assert.equal(r.status,303);
+ r=await fetch(base+'/assets/dashboard.js',{headers:{Cookie:loginCookie}});assert.equal(r.status,200);assert.ok(r.headers.get('content-type').includes('javascript'));assert.equal(r.headers.get('cache-control'),'no-store');const script=await r.text();new Function(script);assert.ok(script.includes('showFordFailure'));assert.ok(!script.includes(env.FORD_CLIENT_SECRET));
+});
+test('Ford provider errors keep safe identifiers and never echo raw descriptions or secrets',async()=>{
+ let r=await fetch(base+'/api/ford/connect',{headers:{Cookie:loginCookie},redirect:'manual'});const start=new URL(r.headers.get('location'));const oauth=jar(r);
+ const params=new URLSearchParams({state:start.searchParams.get('state'),error:'server_error',error_description:'AADB2C90075: RESTApiCallForUserInfo failed. private-sentinel-secret access_token=raw-token-secret Correlation ID: 508c9f05-df20-43ed-931f-a279e0029049'});
+ const warnings=[];const original=console.warn;console.warn=(...a)=>warnings.push(a.join(' '));
+ try{r=await fetch(base+'/api/ford/callback?'+params,{headers:{Cookie:loginCookie+'; '+oauth},redirect:'manual'});}finally{console.warn=original}
+ const location=r.headers.get('location');const error=new URL(location,env.APP_ORIGIN);assert.equal(error.searchParams.get('ford_error'),'provider_error');assert.equal(error.searchParams.get('ford_provider'),'server_error');assert.equal(error.searchParams.get('ford_code'),'AADB2C90075');assert.equal(error.searchParams.get('ford_correlation'),'508c9f05-df20-43ed-931f-a279e0029049');assert.ok(!location.includes('private-sentinel'));assert.ok(!warnings.join(' ').includes('raw-token-secret'));assert.ok(!warnings.join(' ').includes('private-sentinel'));
+});
+test('invalid callback state remains rejected even when a provider error is supplied',async()=>{
+ let r=await fetch(base+'/api/ford/connect',{headers:{Cookie:loginCookie},redirect:'manual'});const oauth=jar(r);
+ r=await fetch(base+'/api/ford/callback?state=wrong&error=server_error&error_description=AADB2C90075',{headers:{Cookie:loginCookie+'; '+oauth},redirect:'manual'});const location=new URL(r.headers.get('location'),env.APP_ORIGIN);assert.equal(location.searchParams.get('ford_error'),'state_mismatch');assert.equal(location.searchParams.get('ford_code'),null);
 });

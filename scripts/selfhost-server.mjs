@@ -1,5 +1,4 @@
 import http from 'node:http';
-import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { createAuth, passwordRecord } from './dashboard-auth.mjs';
 import worker from '../worker/dashboard.js';
@@ -14,9 +13,8 @@ export function validateEnvironment(env) {
   if (env.DASHBOARD_USER && (env.DASHBOARD_USER.length > 128 || /[\x00-\x1f]/.test(env.DASHBOARD_USER))) throw new Error('DASHBOARD_USER must be at most 128 printable characters.');
   return origin.origin;
 }
-function policy(body = '') {
-  const scripts = [...body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => "'sha256-"+createHash('sha256').update(m[1]).digest('base64')+"'").join(' ');
-  return `default-src 'none'; script-src ${scripts || "'none'"}; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`;
+function policy() {
+  return "default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
 }
 export function createDashboardServer(env = process.env, options = {}) {
   const origin = validateEnvironment(env);
