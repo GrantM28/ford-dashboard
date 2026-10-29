@@ -14,7 +14,7 @@ async function stop(s){s.closeAllConnections();await new Promise(resolve=>s.clos
 before(async()=>{
   ({server,url:base}=await start());
   globalThis.fetch=async(input,options)=>{
-    if(String(input)===env.FORD_TOKEN_URL){assert.equal(options.body.get('client_secret'),env.FORD_CLIENT_SECRET);return Response.json({access_token:'mock-access-token',expires_in:1800});}
+    if(String(input)===env.FORD_TOKEN_URL){assert.equal(options.body.get('client_secret'),env.FORD_CLIENT_SECRET);assert.equal(options.body.get('scope'),env.FORD_SCOPES);return Response.json({access_token:'mock-access-token',expires_in:1800});}
     if(String(input)==='https://ford.test/v1/garage'){assert.equal(options.headers.Authorization,'Bearer mock-access-token');return Response.json({vehicles:[{model:'Test Ford'}]});}
     return networkFetch(input,options);
   };

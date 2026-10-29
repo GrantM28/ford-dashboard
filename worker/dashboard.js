@@ -29,7 +29,7 @@ if(path==='/api/ford/callback'){
  if(!pending||pending.state!==url.searchParams.get('state')||!url.searchParams.get('code')||url.searchParams.has('error'))return redirect('/?ford_error=authorization#connection',[clear]);
  if(configured(env).length)return redirect('/?ford_error=configuration#connection',[clear]);validConfig(env);
  try{
- const r=await fetch(env.FORD_TOKEN_URL,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:url.searchParams.get('code'),redirect_uri:env.FORD_REDIRECT_URI,client_id:env.FORD_CLIENT_ID,client_secret:env.FORD_CLIENT_SECRET,code_verifier:pending.verifier}),signal:AbortSignal.timeout(20000),redirect:'error'});
+ const r=await fetch(env.FORD_TOKEN_URL,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:url.searchParams.get('code'),redirect_uri:env.FORD_REDIRECT_URI,client_id:env.FORD_CLIENT_ID,client_secret:env.FORD_CLIENT_SECRET,scope:env.FORD_SCOPES,code_verifier:pending.verifier}),signal:AbortSignal.timeout(20000),redirect:'error'});
  if(!r.ok)throw Error('Token exchange failed');const data=await r.json();if(typeof data.access_token!=='string'||!data.access_token)throw Error('Missing token');
  const seconds=Math.min(Number(data.expires_in)||3600,3600);if(seconds<=0)throw Error('Expired token');
  const encrypted=await seal({access_token:data.access_token,expires:Date.now()+seconds*1000},env,'session');
