@@ -1,0 +1,1 @@
+{"name":"fordmetrics","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node scripts/build-dashboard.mjs","dev":"node scripts/preview-dashboard.mjs","test":"node --test scripts/server.test.mjs"}}
