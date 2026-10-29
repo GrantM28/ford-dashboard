@@ -37,7 +37,8 @@ export function createDashboardServer(env = process.env, options = {}) {
       if (path === '/favicon.ico' && ['GET','HEAD'].includes(req.method)) { res.writeHead(204);res.end();return; }
       if (path === '/healthz' && ['GET','HEAD'].includes(req.method)) { json({status:'ok'});return; }
       if (req.method === 'POST' && req.headers.origin !== origin) { json({error:'Origin mismatch'},403);return; }
-      if (req.headers['sec-fetch-site'] === 'cross-site' && path !== '/api/ford/callback') { json({error:'Cross-site request blocked'},403);return; }
+      const documentNavigation = req.method === 'GET' && ['/', '/login'].includes(path) && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
+      if (req.headers['sec-fetch-site'] === 'cross-site' && path !== '/api/ford/callback' && !documentNavigation) { json({error:'Cross-site request blocked'},403);return; }
       const session = auth.session(req);
       if (path === '/login') {
         if (req.method === 'POST') { await auth.login(req,res);return; }
